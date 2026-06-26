@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>別府旅行スケジュール調整</title>
+  
+  <!-- Tailwind CSS (デザイン用) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- FontAwesome (アイコン用) -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  
+  <!-- Leaflet (地図用) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  
+  <!-- React & ReactDOM -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  
+  <!-- Babel (Reactのコードを動かすため) -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  
+  <!-- Babelが import { jsx } from 'react/jsx-runtime' を自動挿入しないようにする設定 -->
+  <script>
+    Babel.registerPreset('react-classic', {
+      presets: [
+        [Babel.availablePresets['react'], { runtime: 'classic' }]
+      ]
+    });
+  </script>
+
+  <style>
+    body { margin: 0; padding: 0; background-color: #f8fafc; }
+    .leaflet-container { z-index: 10; font-family: inherit; }
+    .custom-pin { transition: transform 0.2s; }
+    .custom-pin:hover { transform: scale(1.1); z-index: 1000 !important; }
+    .pin-active { transform: scale(1.2); z-index: 1000 !important; border-color: #f97316 !important; }
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background-color: #cbd5e1; border-radius: 20px; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel" data-presets="react-classic">
+    const { useState, useEffect, useRef } = React;
+
+    // --- 初期データ ---
+    const initialSchedule = {
+      day1: [
+        { id: 'd1-1', time: '08:18', title: '新大阪駅 出発', desc: '【三枝家】のぞみ99号 / 【荻野・後藤家】8:32新神戸乗車', type: 'train', lat: 34.7333, lng: 135.5001, hideMap: true, url: 'https://maps.google.com/?q=新大阪駅' },
+        { id: 'd1-2', time: '11:54', title: '別府駅 到着', desc: '小倉乗り換え・特急ソニック利用', type: 'train', lat: 33.2790, lng: 131.5010, url: 'https://maps.google.com/?q=別府駅' },
+        { id: 'd1-3', time: '12:05~12:35', title: 'レンタカー手配', desc: 'ニコニコレンタカー別府駅前(車3台/14名)', type: 'car', lat: 33.2795, lng: 131.5012, url: 'https://www.2525r.com/store-00109-001.php' },
+        { id: 'd1-4', time: '12:55~13:55', title: '【未定】昼食', desc: '候補リストから選択して追加してください', type: 'lunch', isPlaceholder: true, placeholderType: 'lunch' },
+        { id: 'd1-5', time: '14:35~17:00', title: '城島高原パーク', desc: '【予約済】大人5, 子供2, シニア3 (自由行動)', type: 'sight', lat: 33.2845, lng: 131.4082, url: 'https://www.kijimakogen-park.jp/' },
+        { id: 'd1-6', time: '17:40頃', title: '亀の井ホテル別府', desc: 'チェックイン・温泉・宴会・卓球', type: 'hotel', lat: 33.2775, lng: 131.4982, url: 'https://kamenoi-hotels.com/beppu/' }
+      ],
+      day2: [
+        { id: 'd2-1', time: '08:40', title: 'ホテル出発', desc: '朝食後、ロビー集合', type: 'hotel', lat: 33.2775, lng: 131.4982, url: 'https://kamenoi-hotels.com/beppu/' },
+        { id: 'd2-2', time: '09:10~11:50', title: '別府地獄めぐり', desc: 'かまど地獄など散策', type: 'sight', lat: 33.3155, lng: 131.4720, url: 'http://www.beppu-jigoku.com/' },
+        { id: 'd2-3', time: '12:05~13:00', title: '【未定】昼食', desc: '候補リストから選択して追加してください', type: 'lunch', isPlaceholder: true, placeholderType: 'lunch' },
+        { id: 'd2-4', time: '13:40~15:10', title: 'うみたまご', desc: '水族館（自由行動）', type: 'sight', lat: 33.2572, lng: 131.5285, url: 'https://www.umitamago.jp/' },
+        { id: 'd2-5', time: '15:35頃', title: 'レンタカー返却', desc: 'ガソリン満タン・返却', type: 'car', lat: 33.2795, lng: 131.5012 },
+        { id: 'd2-6', time: '16:18', title: '別府駅 出発', desc: '特急ソニック44号。17:38小倉着/乗り換え', type: 'train', lat: 33.2790, lng: 131.5010 },
+        { id: 'd2-7', time: '20:03頃', title: '新大阪駅/新神戸 到着', desc: '【三枝家】新大阪 / 【荻野・後藤家】19:51新神戸', type: 'train', lat: 34.7333, lng: 135.5001, hideMap: true, url: 'https://maps.google.com/?q=新大阪駅' }
+      ]
+    };
+
+    const candidateData = [
+      // ランチ候補
+      { id: 'c1', title: '油屋熊八亭', desc: '亀の井ホテル内。大人数でも安心な郷土料理。', type: 'lunch', lat: 33.2775, lng: 131.4982, url: 'https://maps.google.com/?q=別府郷土料理+油屋熊八亭' },
+      { id: 'c2', title: 'レストラン リボン', desc: '地元民に愛される老舗大型洋食店。', type: 'lunch', lat: 33.2831, lng: 131.4975, url: 'https://maps.google.com/?q=レストラン+リボン+別府' },
+      { id: 'c3', title: 'とよ常 別府駅前店', desc: '特上天丼が人気の和食店。', type: 'lunch', lat: 33.2790, lng: 131.5030, url: 'https://maps.google.com/?q=とよ常+別府駅前店' },
+      { id: 'c4', title: 'レストラン東洋軒', desc: 'とり天発祥の店。', type: 'lunch', lat: 33.3033, lng: 131.4985, url: 'https://maps.google.com/?q=レストラン東洋軒+別府' },
+      { id: 'c5', title: '里の駅 かんなわ', desc: '地獄蒸し体験。敷地が広く大人数向け。', type: 'lunch', lat: 33.3155, lng: 131.4752, url: 'https://maps.google.com/?q=里の駅+かんなわ' },
+      { id: 'c6', title: 'ひょうたん温泉 ゆらり', desc: '中庭を眺めながら地獄蒸しや名物を。', type: 'lunch', lat: 33.3144, lng: 131.4771, url: 'https://maps.google.com/?q=ひょうたん温泉' },
+      { id: 'c7', title: '地獄蒸し工房 鉄輪', desc: '定番の地獄蒸し体験施設。', type: 'lunch', lat: 33.3142, lng: 131.4745, url: 'https://maps.google.com/?q=地獄蒸し工房+鉄輪' },
+      // 観光候補
+      { id: 'c8', title: '岡本屋売店', desc: '地獄蒸しプリン発祥の地（明礬温泉）。', type: 'sight', lat: 33.3161, lng: 131.4658, url: 'https://maps.google.com/?q=岡本屋売店' },
+      { id: 'c9', title: '別府海浜砂湯', desc: '海を見ながらリラックスできる砂風呂。', type: 'sight', lat: 33.3072, lng: 131.5034, url: 'https://maps.google.com/?q=別府海浜砂湯' },
+      { id: 'c10', title: '湯布院フローラルビレッジ', desc: 'イギリスの街並みを再現したミニテーマパーク。', type: 'sight', lat: 33.2662, lng: 131.3683, url: 'https://maps.google.com/?q=湯布院フローラルビレッジ' },
+      { id: 'c11', title: '湯布院昭和館', desc: '体験型昭和レトロパーク。', type: 'sight', lat: 33.2655, lng: 131.3665, url: 'https://maps.google.com/?q=湯布院昭和館' },
+      { id: 'c12', title: '狭霧台', desc: '湯布院盆地を見下ろす絶景展望台。', type: 'sight', lat: 33.2678, lng: 131.3831, url: 'https://maps.google.com/?q=狭霧台' },
+      { id: 'c13', title: '佐賀関黒ヶ浜', desc: '海中へ続く線路のようなフォトスポット。', type: 'sight', lat: 33.2385, lng: 131.8792, url: 'https://maps.google.com/?q=佐賀関黒ヶ浜' },
+      { id: 'c14', title: '真玉海岸', desc: '夕陽が美しい絶景海岸（豊後高田）。', type: 'sight', lat: 33.6062, lng: 131.4641, url: 'https://maps.google.com/?q=真玉海岸' },
+      { id: 'c15', title: '昭和ロマン蔵', desc: '日本最大級の昭和レトロパーク（豊後高田）。', type: 'sight', lat: 33.5354, lng: 131.4442, url: 'https://maps.google.com/?q=昭和ロマン蔵' },
+      { id: 'c16', title: 'ガンジー牧場', desc: '売上日本一の絶品ソフトクリーム（竹田）。', type: 'sight', lat: 33.0561, lng: 131.2584, url: 'https://maps.google.com/?q=ガンジー牧場' },
+      { id: 'c17', title: 'タデ原湿原', desc: '国内最大級の中間湿原（九重）。', type: 'sight', lat: 33.1075, lng: 131.2282, url: 'https://maps.google.com/?q=タデ原湿原' },
+    ];
+
+    const getIcon = (type, className = "") => {
+      switch (type) {
+        case 'train': return <i className={`fa-solid fa-train ${className}`}></i>;
+        case 'car': return <i className={`fa-solid fa-car-side ${className}`}></i>;
+        case 'lunch': return <i className={`fa-solid fa-utensils ${className}`}></i>;
+        case 'hotel': return <i className={`fa-solid fa-bed ${className}`}></i>;
+        case 'sight': return <i className={`fa-solid fa-camera ${className}`}></i>;
+        default: return <i className={`fa-solid fa-location-dot ${className}`}></i>;
+      }
+    };
+
+    function App() {
+      const [isMapLoaded, setIsMapLoaded] = useState(true); 
+      const [schedule, setSchedule] = useState(initialSchedule);
+      const [activeSlot, setActiveSlot] = useState(null); 
+      const [hoveredId, setHoveredId] = useState(null);
+      
+      // スマホ用タブは 'itinerary'(行程表) と 'explore'(候補地＆地図) の2つ
+      const [mobileTab, setMobileTab] = useState('itinerary'); 
+      const [showAddModal, setShowAddModal] = useState(null);
+
+      const moveItem = (day, index, direction) => {
+        const newSchedule = { ...schedule };
+        const list = newSchedule[day];
+        if (direction === 'up' && index > 0) {
+          [list[index - 1], list[index]] = [list[index], list[index - 1]];
+        } else if (direction === 'down' && index < list.length - 1) {
+          [list[index + 1], list[index]] = [list[index], list[index + 1]];
+        }
+        setSchedule(newSchedule);
+      };
+
+      const removeItem = (day, index) => {
+        const newSchedule = { ...schedule };
+        const item = newSchedule[day][index];
+        if (item.placeholderType) {
+          newSchedule[day][index] = {
+            id: `ph-${Date.now()}`,
+            time: item.time,
+            title: `【未定】${item.placeholderType === 'lunch' ? '昼食' : '予定'}`,
+            desc: '候補リストから選択して追加してください',
+            type: item.placeholderType,
+            isPlaceholder: true,
+            placeholderType: item.placeholderType
+          };
+        } else {
+          newSchedule[day].splice(index, 1);
+        }
+        setSchedule(newSchedule);
+      };
+
+      const selectCandidate = (candidate) => {
+        if (activeSlot) {
+          const newSchedule = { ...schedule };
+          const slotItem = newSchedule[activeSlot.day][activeSlot.index];
+          newSchedule[activeSlot.day][activeSlot.index] = {
+            ...candidate,
+            id: `added-${Date.now()}`,
+            time: slotItem.time,
+            isPlaceholder: false,
+            placeholderType: slotItem.placeholderType 
+          };
+          setSchedule(newSchedule);
+          setActiveSlot(null);
+          if (window.innerWidth < 1024) setMobileTab('itinerary');
+        } else {
+          setShowAddModal(candidate);
+        }
+      };
+
+      const confirmAddFree = (dayKey) => {
+        if (!showAddModal) return;
+        const newSchedule = { ...schedule };
+        newSchedule[dayKey].push({
+          ...showAddModal,
+          id: `added-${Date.now()}`,
+          time: '時間未定',
+          isPlaceholder: false
+        });
+        setSchedule(newSchedule);
+        setShowAddModal(null);
+        if (window.innerWidth < 1024) setMobileTab('itinerary');
+      };
+
+      const handlePlaceholderClick = (day, index) => {
+        setActiveSlot({ day, index });
+        if (window.innerWidth < 1024) setMobileTab('explore');
+      };
+
+      return (
+        <div className="fixed inset-0 flex flex-col bg-slate-50 font-sans text-slate-800 overflow-hidden">
+          {/* モバイル用タブナビゲーション (2つに絞る) */}
+          <div className="lg:hidden flex bg-white shadow-sm z-50 shrink-0 border-b border-slate-200">
+            <button onClick={() => setMobileTab('itinerary')} className={`flex-1 py-3 flex items-center justify-center gap-1 font-medium text-sm transition-colors ${mobileTab === 'itinerary' ? 'text-blue-600 border-b-2 border-blue-600 bg-blue-50/50' : 'text-slate-500'}`}>
+              <i className="fa-solid fa-calendar-days"></i> 行程表
+            </button>
+            <button onClick={() => setMobileTab('explore')} className={`relative flex-1 py-3 flex items-center justify-center gap-1 font-medium text-sm transition-colors ${mobileTab === 'explore' ? 'text-blue-600 border-b-2 border-blue-600 bg-blue-50/50' : 'text-slate-500'}`}>
+              <i className="fa-solid fa-map-location-dot"></i> 候補＆地図
+              {activeSlot && <span className="absolute top-2 right-2 flex h-3 w-3"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-orange-400 opacity-75"></span><span className="relative inline-flex rounded-full h-3 w-3 bg-orange-500"></span></span>}
+            </button>
+          </div>
+
+          <div className="flex-1 flex flex-col lg:flex-row overflow-hidden relative">
+            
+            {/* 3. マップ (スマホでは上側45%に表示) */}
+            <div className={`${mobileTab === 'explore' ? 'block h-[45%] shrink-0 border-b-2 border-slate-300' : 'hidden'} lg:block w-full lg:w-[40%] lg:h-full lg:border-none bg-slate-200 relative z-0 shadow-inner order-1 lg:order-3`}>
+              {isMapLoaded ? (
+                <MapComponent schedule={schedule} candidates={candidateData} hoveredId={hoveredId} mobileTab={mobileTab} />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center text-slate-400 flex-col gap-2">
+                  <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500"></div>
+                  <p>地図を読み込み中...</p>
+                </div>
+              )}
+            </div>
+
+            {/* 1. 候補地リスト (スマホでは下側55%に表示) */}
+            <div className={`${mobileTab === 'explore' ? 'flex flex-1 h-[55%]' : 'hidden'} lg:flex w-full lg:w-1/4 lg:h-full bg-white border-r border-slate-200 flex-col order-2 lg:order-1`}>
+              <div className="p-3 border-b border-slate-100 bg-white sticky top-0 z-20 shadow-sm shrink-0">
+                <h2 className="text-lg font-bold text-slate-800 flex items-center gap-2">
+                  <i className="fa-solid fa-circle-check text-emerald-500"></i> 候補地リスト
+                </h2>
+                <p className="text-xs text-slate-500 mt-1">
+                  {activeSlot ? <span className="text-orange-600 font-bold bg-orange-50 px-2 py-1 rounded">行程の「未定」枠にセット</span> : "場所をタップで地図確認 / ＋で追加"}
+                </p>
+              </div>
+              <div className="flex-1 overflow-y-auto p-3 space-y-6 pb-6">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-400 uppercase tracking-wider mb-3 px-1 flex items-center gap-2">
+                    <i className="fa-solid fa-utensils"></i> お昼ごはん候補
+                  </h3>
+                  <div className="space-y-2">
+                    {candidateData.filter(c => c.type === 'lunch').map(c => (
+                      <CandidateCard key={c.id} item={c} onSelect={() => selectCandidate(c)} onHover={setHoveredId} isActiveSlot={!!activeSlot} hoveredId={hoveredId} />
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-400 uppercase tracking-wider mb-3 px-1 flex items-center gap-2">
+                    <i className="fa-solid fa-camera"></i> 観光スポット候補
+                  </h3>
+                  <div className="space-y-2">
+                    {candidateData.filter(c => c.type === 'sight').map(c => (
+                      <CandidateCard key={c.id} item={c} onSelect={() => selectCandidate(c)} onHover={setHoveredId} isActiveSlot={!!activeSlot} hoveredId={hoveredId} />
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* 2. 行程表 (スマホではフル画面表示) */}
+            <div className={`${mobileTab === 'itinerary' ? 'flex h-full' : 'hidden'} lg:flex w-full lg:w-[35%] lg:h-full bg-slate-50 flex-col order-3 lg:order-2`}>
+              <div className="p-4 pb-2 bg-slate-50 sticky top-0 z-20 shrink-0">
+                <h1 className="text-xl font-bold text-slate-800 text-center flex justify-center items-center gap-2">
+                  ♨️ 別府旅行スケジュール調整
+                </h1>
+              </div>
+              <div className="flex-1 overflow-y-auto p-4 pt-0 pb-6 space-y-8">
+                {/* Day 1 */}
+                <div>
+                  <div className="sticky top-0 bg-slate-50/90 backdrop-blur-sm py-2 z-10 mb-3 border-b-2 border-rose-400">
+                    <h2 className="text-lg font-bold text-rose-600">6月27日(土) 【1日目】</h2>
+                  </div>
+                  <div className="space-y-3 relative before:absolute before:inset-0 before:ml-5 before:-translate-x-px md:before:mx-auto md:before:translate-x-0 before:h-full before:w-0.5 before:bg-gradient-to-b before:from-transparent before:via-slate-300 before:to-transparent">
+                    {schedule.day1.map((item, idx) => (
+                      <ScheduleItem key={item.id} item={item} index={idx} day="day1" total={schedule.day1.length} 
+                        moveItem={moveItem} removeItem={removeItem} handlePlaceholderClick={handlePlaceholderClick} 
+                        activeSlot={activeSlot} hoveredId={hoveredId} setHoveredId={setHoveredId} />
+                    ))}
+                  </div>
+                </div>
+                
+                {/* Day 2 */}
+                <div>
+                  <div className="sticky top-0 bg-slate-50/90 backdrop-blur-sm py-2 z-10 mb-3 border-b-2 border-blue-400">
+                    <h2 className="text-lg font-bold text-blue-600">6月28日(日) 【2日目】</h2>
+                  </div>
+                  <div className="space-y-3 relative before:absolute before:inset-0 before:ml-5 before:-translate-x-px md:before:mx-auto md:before:translate-x-0 before:h-full before:w-0.5 before:bg-gradient-to-b before:from-transparent before:via-slate-300 before:to-transparent">
+                    {schedule.day2.map((item, idx) => (
+                      <ScheduleItem key={item.id} item={item} index={idx} day="day2" total={schedule.day2.length} 
+                        moveItem={moveItem} removeItem={removeItem} handlePlaceholderClick={handlePlaceholderClick} 
+                        activeSlot={activeSlot} hoveredId={hoveredId} setHoveredId={setHoveredId} />
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* 3. マップ (スマホでは上半分に表示) */}
+            <div className={`${mobileTab === 'explore' ? 'block h-[40%] border-b-2 border-slate-300' : 'hidden'} lg:block w-full lg:w-[40%] lg:h-full lg:border-none bg-slate-200 relative z-0 shadow-inner order-1 lg:order-3`}>
+              {isMapLoaded ? (
+                <MapComponent schedule={schedule} candidates={candidateData} hoveredId={hoveredId} mobileTab={mobileTab} />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center text-slate-400 flex-col gap-2">
+                  <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500"></div>
+                  <p>地図を読み込み中...</p>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* 自由追加モーダル */}
+          {showAddModal && (
+            <div className="fixed inset-0 z-[100] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+              <div className="bg-white rounded-2xl shadow-xl max-w-sm w-full overflow-hidden animate-in fade-in zoom-in duration-200">
+                <div className="p-4 bg-blue-50 border-b border-blue-100 flex justify-between items-center">
+                  <h3 className="font-bold text-blue-900">予定の追加</h3>
+                  <button onClick={() => setShowAddModal(null)} className="text-slate-400 hover:text-slate-600 transition-colors">
+                    <i className="fa-solid fa-xmark text-lg"></i>
+                  </button>
+                </div>
+                <div className="p-5 text-center">
+                  <p className="text-slate-600 text-sm mb-4">
+                    <span className="font-bold text-slate-800">{showAddModal.title}</span> を行程表の最後に追加しますか？
+                  </p>
+                  <div className="flex gap-3">
+                    <button onClick={() => confirmAddFree('day1')} className="flex-1 py-2 bg-rose-100 text-rose-700 hover:bg-rose-200 rounded-lg font-medium transition-colors">
+                      1日目に追加
+                    </button>
+                    <button onClick={() => confirmAddFree('day2')} className="flex-1 py-2 bg-blue-100 text-blue-700 hover:bg-blue-200 rounded-lg font-medium transition-colors">
+                      2日目に追加
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    const CandidateCard = ({ item, onSelect, onHover, isActiveSlot, hoveredId }) => (
+      <div 
+        className={`p-3 rounded-xl border transition-all cursor-pointer group 
+          ${hoveredId === item.id ? 'bg-blue-50 border-blue-300 shadow-sm transform scale-[1.01]' : 'bg-white border-slate-200 hover:border-blue-200'}
+        `}
+        onMouseEnter={() => onHover(item.id)}
+        // タイトルやカード自体をタップした時はマップをハイライトさせる
+        onClick={() => onHover(item.id)}
+      >
+        <div className="flex justify-between items-start">
+          <div className="flex-1">
+            <h4 className="font-bold text-slate-800 text-sm flex items-center gap-1.5">
+              {item.title}
+            </h4>
+            <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">{item.desc}</p>
+          </div>
+          
+          {/* プラスボタンをタップした時だけ「予定に追加」の処理を走らせる */}
+          <button 
+            onClick={(e) => { e.stopPropagation(); onSelect(); }}
+            className={`ml-2 shrink-0 p-2 rounded-full transition-colors h-10 w-10 flex items-center justify-center shadow-sm border
+              ${isActiveSlot ? 'bg-orange-100 text-orange-600 border-orange-200 active:bg-orange-500 active:text-white lg:hover:bg-orange-500 lg:hover:text-white' : 'bg-slate-50 text-slate-500 border-slate-200 active:bg-blue-500 active:text-white lg:hover:bg-blue-500 lg:hover:text-white'}
+            `}
+          >
+            {isActiveSlot ? <i className="fa-solid fa-circle-check text-lg"></i> : <i className="fa-solid fa-plus text-lg"></i>}
+          </button>
+        </div>
+        {item.url && (
+          <div className="mt-2 border-t border-slate-100 pt-2 flex justify-end">
+            <a 
+              href={item.url} 
+              target="_blank" 
+              rel="noopener noreferrer" 
+              className="text-xs text-blue-500 hover:text-blue-700 flex items-center gap-1 transition-colors bg-blue-50 px-2 py-1 rounded-md active:bg-blue-100"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <i className="fa-solid fa-arrow-up-right-from-square"></i> 詳細を見る
+            </a>
+          </div>
+        )}
+      </div>
+    );
+
+    const ScheduleItem = ({ item, index, day, total, moveItem, removeItem, handlePlaceholderClick, activeSlot, hoveredId, setHoveredId }) => {
+      const isSelectedPh = activeSlot?.day === day && activeSlot?.index === index;
+      const isHovered = hoveredId === item.id;
+
+      if (item.isPlaceholder) {
+        return (
+          <div className="relative flex items-center justify-between md:justify-normal md:odd:flex-row-reverse group is-active">
+            <div className="flex items-center justify-center w-8 h-8 rounded-full border-2 border-white bg-slate-200 text-slate-400 shadow shrink-0 md:order-1 md:group-odd:-translate-x-1/2 md:group-even:translate-x-1/2 z-10 mx-3 md:mx-0">
+              <i className="fa-solid fa-utensils"></i>
+            </div>
+            
+            <div 
+              className={`w-[calc(100%-4rem)] md:w-[calc(50%-2.5rem)] p-3 rounded-xl border-2 border-dashed transition-all cursor-pointer shadow-sm
+                ${isSelectedPh ? 'bg-orange-50 border-orange-400 ring-2 ring-orange-400/50 transform scale-[1.02]' : 'bg-slate-50 border-slate-300 hover:border-orange-300 hover:bg-orange-50/50'}
+              `}
+              onClick={() => handlePlaceholderClick(day, index)}
+            >
+              <div className="flex flex-col items-center justify-center text-center py-2">
+                <span className={`text-sm font-bold ${isSelectedPh ? 'text-orange-600' : 'text-slate-500'}`}>{item.time}</span>
+                <span className={`font-bold mt-1 ${isSelectedPh ? 'text-orange-700' : 'text-slate-600'}`}>{item.title}</span>
+                <span className="text-xs text-slate-400 mt-2 flex items-center gap-1">
+                  {isSelectedPh ? <span><span className="animate-bounce inline-block">👉</span> 候補から選んでください</span> : 'タップして場所を決める'}
+                </span>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      return (
+        <div className="relative flex items-center justify-between md:justify-normal md:odd:flex-row-reverse group">
+          <div className={`flex items-center justify-center w-8 h-8 rounded-full border-2 border-white shadow shrink-0 md:order-1 md:group-odd:-translate-x-1/2 md:group-even:translate-x-1/2 z-10 mx-3 md:mx-0
+            ${day === 'day1' ? 'bg-rose-500 text-white' : 'bg-blue-500 text-white'}
+          `}>
+             <span className="text-xs font-bold">{index + 1}</span>
+          </div>
+          
+          <div 
+            className={`w-[calc(100%-4rem)] md:w-[calc(50%-2.5rem)] p-3 bg-white rounded-xl shadow-sm border border-slate-100 transition-all relative cursor-pointer
+              ${isHovered ? 'ring-2 ring-blue-400 shadow-md transform scale-[1.01]' : ''}
+              ${item.placeholderType ? 'border-l-4 border-l-emerald-400' : ''}
+            `}
+            onMouseEnter={() => setHoveredId(item.id)}
+            onClick={() => setHoveredId(item.id)} // 行程表タップでもマップ表示を切り替え
+          >
+            <div className="flex justify-between items-start mb-1">
+              <div className="text-xs font-bold flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                <i className="fa-regular fa-clock"></i> {item.time}
+              </div>
+              <div className="flex items-center gap-1 opacity-20 group-hover:opacity-100 transition-opacity">
+                <button onClick={(e) => { e.stopPropagation(); moveItem(day, index, 'up'); }} disabled={index === 0} className="p-1 hover:bg-slate-100 rounded disabled:opacity-30"><i className="fa-solid fa-arrow-up text-xs"></i></button>
+                <button onClick={(e) => { e.stopPropagation(); moveItem(day, index, 'down'); }} disabled={index === total - 1} className="p-1 hover:bg-slate-100 rounded disabled:opacity-30"><i className="fa-solid fa-arrow-down text-xs"></i></button>
+                {(item.placeholderType || item.id.startsWith('added')) && (
+                  <button onClick={(e) => { e.stopPropagation(); removeItem(day, index); }} className="p-1 hover:bg-rose-100 text-rose-500 rounded"><i className="fa-solid fa-xmark text-xs"></i></button>
+                )}
+              </div>
+            </div>
+            <h3 className="font-bold text-slate-800 text-[15px] flex items-center gap-1.5 mt-1">
+               <span className={`p-1 rounded-md w-6 h-6 flex items-center justify-center ${day === 'day1' ? 'bg-rose-50 text-rose-600' : 'bg-blue-50 text-blue-600'}`}>
+                 {getIcon(item.type)}
+               </span>
+               {item.title}
+               {item.url && (
+                 <a 
+                   href={item.url} 
+                   target="_blank" 
+                   rel="noopener noreferrer" 
+                   className="ml-auto text-slate-400 hover:text-blue-500 transition-colors p-1 active:bg-blue-50 rounded"
+                   onClick={(e) => e.stopPropagation()}
+                   title="詳細リンクを開く"
+                 >
+                   <i className="fa-solid fa-arrow-up-right-from-square text-xs"></i>
+                 </a>
+               )}
+            </h3>
+            <p className="text-xs text-slate-500 mt-1.5 leading-snug pl-7">{item.desc}</p>
+          </div>
+        </div>
+      );
+    };
+
+    const MapComponent = ({ schedule, candidates, hoveredId, mobileTab }) => {
+      const mapRef = useRef(null);
+      const mapInstance = useRef(null);
+      const markersLayer = useRef(null);
+      const markersMap = useRef({});
+
+      // ResizeObserverを使用して、マップの表示枠のサイズが変わったことを確実に検知し再描画（グレーアウトを防止）
+      useEffect(() => {
+        if (!mapRef.current) return;
+        const resizeObserver = new ResizeObserver(() => {
+          if (mapInstance.current) {
+            mapInstance.current.invalidateSize();
+          }
+        });
+        resizeObserver.observe(mapRef.current);
+        return () => resizeObserver.disconnect();
+      }, []);
+
+      // タブが切り替わってマップが表示された際に、念のため再計算
+      useEffect(() => {
+        if (mapInstance.current) {
+          setTimeout(() => {
+            mapInstance.current.invalidateSize();
+          }, 300);
+        }
+      }, [mobileTab]);
+
+      useEffect(() => {
+        if (!mapRef.current || !window.L) return;
+
+        if (!mapInstance.current) {
+          mapInstance.current = window.L.map(mapRef.current, {
+            zoomControl: false 
+          }).setView([33.29, 131.45], 11);
+          
+          window.L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+            attribution: '&copy; OpenStreetMap contributors'
+          }).addTo(mapInstance.current);
+
+          window.L.control.zoom({ position: 'bottomright' }).addTo(mapInstance.current);
+          markersLayer.current = window.L.layerGroup().addTo(mapInstance.current);
+        }
+
+        const L = window.L;
+        const layer = markersLayer.current;
+        layer.clearLayers();
+        markersMap.current = {};
+
+        const bounds = [];
+
+        // 候補地マーカー
+        candidates.forEach(c => {
+          const isHovered = hoveredId === c.id;
+          const iconHtml = `<div class="w-4 h-4 bg-slate-400 rounded-full border-2 border-white shadow-sm transition-all ${isHovered ? 'w-6 h-6 bg-orange-500' : ''}"></div>`;
+          
+          const icon = L.divIcon({
+            className: 'custom-pin',
+            html: iconHtml,
+            iconSize: [isHovered ? 24 : 16, isHovered ? 24 : 16],
+            iconAnchor: [isHovered ? 12 : 8, isHovered ? 12 : 8]
+          });
+
+          const marker = L.marker([c.lat, c.lng], { icon, zIndexOffset: isHovered ? 1000 : 0 })
+            .bindPopup(`<div class="font-bold text-sm mb-1">${c.title}</div><div class="text-xs text-gray-500">${c.desc}</div>`);
+          
+          layer.addLayer(marker);
+          markersMap.current[c.id] = marker;
+          bounds.push([c.lat, c.lng]);
+        });
+
+        // 行程表マーカー
+        ['day1', 'day2'].forEach(day => {
+          const colorClass = day === 'day1' ? 'bg-rose-500' : 'bg-blue-500';
+          
+          schedule[day].forEach((item, idx) => {
+            if (!item.lat || !item.lng || item.hideMap || item.isPlaceholder) return;
+            
+            const isHovered = hoveredId === item.id;
+            const iconHtml = `
+              <div class="flex items-center justify-center w-7 h-7 ${colorClass} text-white rounded-full border-2 border-white shadow-md font-bold text-xs transition-all ${isHovered ? 'scale-125 ring-2 ring-white z-50' : ''}">
+                ${idx + 1}
+              </div>
+            `;
+            
+            const icon = L.divIcon({
+              className: `custom-pin ${isHovered ? 'pin-active' : ''}`,
+              html: iconHtml,
+              iconSize: [28, 28],
+              iconAnchor: [14, 14]
+            });
+
+            const marker = L.marker([item.lat, item.lng], { icon, zIndexOffset: 500 + (isHovered ? 1000 : 0) })
+              .bindPopup(`
+                <div class="font-bold text-sm border-b pb-1 mb-1 ${day === 'day1' ? 'text-rose-600' : 'text-blue-600'}">
+                  ${day === 'day1' ? '1日目' : '2日目'} - ${idx + 1}
+                </div>
+                <div class="font-bold text-slate-800">${item.title}</div>
+                <div class="text-xs text-gray-500 mt-1">${item.time}</div>
+              `);
+            
+            layer.addLayer(marker);
+            markersMap.current[item.id] = marker;
+            bounds.push([item.lat, item.lng]);
+          });
+        });
+
+        if (bounds.length > 0 && !mapInstance.current._hasFittedBounds) {
+          const focusBounds = bounds.filter(b => b[0] > 33.2 && b[0] < 33.35 && b[1] > 131.3 && b[1] < 131.55);
+          if(focusBounds.length > 0){
+            mapInstance.current.fitBounds(L.latLngBounds(focusBounds), { padding: [40, 40] });
+            mapInstance.current._hasFittedBounds = true;
+          }
+        }
+      }, [schedule, candidates, hoveredId]);
+
+      // アイテムが選択(ホバー/タップ)されたら、マップの該当箇所に移動(パン)する
+      useEffect(() => {
+        if (hoveredId && markersMap.current[hoveredId] && mapInstance.current) {
+          const marker = markersMap.current[hoveredId];
+          if (!marker.isPopupOpen()) {
+            marker.openPopup();
+            // ポップアップを開きつつ、その場所へスムーズに移動
+            mapInstance.current.panTo(marker.getLatLng(), { animate: true, duration: 0.5 });
+          }
+        } else if (mapInstance.current) {
+          mapInstance.current.closePopup();
+        }
+      }, [hoveredId]);
+
+      return <div ref={mapRef} className="w-full h-full" />;
+    };
+
+    // --- Reactの起動 ---
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
